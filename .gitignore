@@ -1,0 +1,30 @@
+# Python environment
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Environment / secrets
+.env
+.streamlit/secrets.toml
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Streamlit outputs
+outputs/
+
+# Keras / TensorFlow / ML model weights
+*.keras
+*.h5
+*.pth
+*.pt
+*.onnx
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
