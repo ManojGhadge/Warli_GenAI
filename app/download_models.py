@@ -9,9 +9,8 @@ import sys
 
 MODELS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
 
-# Hugging Face repository that will hold the model files.
-# Create this repo once (see DEPLOYMENT.md) and upload the files listed below.
-HF_REPO_ID = "ManojGhadge/warli-genai-models"
+# Hugging Face repository that holds the model files.
+HF_REPO_ID = "ghadgem008/warli-genai-models"
 
 # Every file needed, with its target local path
 MODEL_FILES = {
