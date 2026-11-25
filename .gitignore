@@ -1,30 +1,56 @@
-# Python environment
+# ==========================================================
+# Python
+# ==========================================================
 venv/
-
-# Python cache
 __pycache__/
 *.pyc
+*.pyo
+.ipynb_checkpoints/
 
-# Environment / secrets
+# ==========================================================
+# Secrets / environment
+# ==========================================================
 .env
 .streamlit/secrets.toml
 
-# Jupyter
-.ipynb_checkpoints/
-
-# Streamlit outputs
-outputs/
-
-# Keras / TensorFlow / ML model weights
+# ==========================================================
+# Model weights (excluded from GitHub — they live on Hugging Face Hub)
+# Model folders are re-included empty so the structure is visible.
+# ==========================================================
 *.keras
 *.h5
 *.pth
 *.pt
 *.onnx
+*.npy
 
-# Logs
+# Re-include model folders and their .gitkeep files so the
+# directory structure ships with the repo (needed by the app
+# at runtime to know where to place downloaded models)
+!models/
+!models/encoder.keras/
+!models/decoder.keras/
+!models/warli_cct_best.keras/
+!models/**/.gitkeep
+
+# Keep classifier architecture JSONs (small, no weights)
+!models/classifier_fixed_package/
+!models/classifier_fixed_package/**
+
+# ==========================================================
+# Datasets — too large for GitHub, not needed for inference
+# ==========================================================
+dataset/
+data/
+
+# ==========================================================
+# App outputs (generated at runtime)
+# ==========================================================
+outputs/
+
+# ==========================================================
+# Logs / OS
+# ==========================================================
 *.log
-
-# OS files
 .DS_Store
 Thumbs.db
