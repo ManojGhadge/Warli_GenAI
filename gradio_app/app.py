@@ -14,6 +14,19 @@ import gradio as gr
 import tensorflow as tf
 from PIL import Image
 
+# ZeroGPU decorator — allocates GPU per request on HF Spaces ZeroGPU
+# Falls back to a no-op if not running on HF Spaces
+try:
+    import spaces
+    HF_SPACES = True
+except ImportError:
+    # Running locally — create a no-op decorator
+    class spaces:
+        @staticmethod
+        def GPU(fn):
+            return fn
+    HF_SPACES = False
+
 # ── scikit-image SSIM (optional, falls back to numpy) ──────────────────────
 try:
     from skimage.metrics import structural_similarity as sk_ssim
@@ -267,6 +280,7 @@ def fmt(mse, mae, psnr, ssim, ms):
 # INFERENCE FUNCTIONS
 # ============================================================
 
+@spaces.GPU
 def run_autoencoder(pil_img):
     if pil_img is None:
         return None, "Upload an image first."
@@ -279,6 +293,7 @@ def run_autoencoder(pil_img):
     return to_pil(recon), fmt(mse, mae, psnr, ssim, ms)
 
 
+@spaces.GPU
 def run_vae_reconstruct(pil_img):
     if pil_img is None:
         return None, "Upload an image first."
@@ -297,6 +312,7 @@ def run_vae_reconstruct(pil_img):
     return to_pil(recon), info
 
 
+@spaces.GPU
 def run_vae_generate(pil_img):
     if pil_img is None:
         return None, "Upload a reference image first."
@@ -311,6 +327,7 @@ def run_vae_generate(pil_img):
     return to_pil(np.clip(out[0], 0, 1)), f"✅ Generated in {ms:.0f} ms"
 
 
+@spaces.GPU
 def run_transformer(pil_img):
     if pil_img is None:
         return None, "Upload an image first.", "Upload an image first."
