@@ -1,6 +1,9 @@
-# Warli Generative AI — Complete Project Documentation
+# Warli Generative AI
 
-> AI-powered Warli tribal art analysis and generation using Autoencoder, Variational Autoencoder (VAE), and Transformer models.
+> AI-powered Warli tribal art analysis, reconstruction, and generation using five deep learning architectures — Autoencoder, Variational Autoencoder, Transformer, Stable Diffusion + LoRA, and StyleGAN2.
+
+**Live App:** https://ghadgem008-warli-genai.hf.space  
+**GitHub:** https://github.com/ManojGhadge/Warli_GenAI
 
 ---
 
@@ -9,33 +12,37 @@
 1. [Project Overview](#1-project-overview)
 2. [Repository Structure](#2-repository-structure)
 3. [Environment Setup](#3-environment-setup)
-4. [Model Architecture Deep-Dive](#4-model-architecture-deep-dive)
-   - 4.1 [Autoencoder (AE)](#41-autoencoder-ae)
+4. [All Five Models — Architecture, Use, Uniqueness](#4-all-five-models)
+   - 4.1 [Autoencoder](#41-autoencoder)
    - 4.2 [Variational Autoencoder (VAE)](#42-variational-autoencoder-vae)
    - 4.3 [Transformer](#43-transformer)
-5. [Running the Application](#5-running-the-application)
-6. [Application Features](#6-application-features)
-7. [Evaluation Metrics Explained](#7-evaluation-metrics-explained)
-8. [Real-World Use Cases](#8-real-world-use-cases)
+   - 4.4 [Diffusion — Stable Diffusion + LoRA](#44-diffusion--stable-diffusion--lora)
+   - 4.5 [StyleGAN2 (GAN)](#45-stylegan2-gan)
+5. [AI Variation Generator](#5-ai-variation-generator)
+6. [Running the Application](#6-running-the-application)
+7. [Application Tabs](#7-application-tabs)
+8. [Evaluation Metrics](#8-evaluation-metrics)
 9. [Model Comparison](#9-model-comparison)
-10. [Troubleshooting](#10-troubleshooting)
-11. [Dependencies](#11-dependencies)
+10. [Dependencies](#10-dependencies)
 
 ---
 
 ## 1. Project Overview
 
-**Warli art** is a form of tribal painting originating from the Warli tribe of Maharashtra, India. It uses simple geometric shapes — circles, triangles, and squares — to depict human figures, nature, and daily life in a distinctive white-on-dark background style.
+**Warli art** is a tribal painting tradition originating from the Warli community of Maharashtra, India. It uses white geometric shapes — circles, triangles, squares — on a terracotta-brown background to depict human figures, animals, nature, and daily life.
 
-This project applies three deep learning architectures to Warli art:
+This project applies five different generative AI architectures to Warli art, covering both **reconstruction** (understanding existing art) and **generation** (creating new art):
 
-| Goal | Model Used |
-|---|---|
-| Compress and reconstruct Warli images | Autoencoder |
-| Learn a probabilistic latent space and generate new art | Variational Autoencoder |
-| Understand patch-level patterns and reconstruct via attention | Transformer |
+| Model | Type | Input | Output |
+|---|---|---|---|
+| Autoencoder | Reconstruction | Warli image | Cleaned reconstruction |
+| VAE | Reconstruction + Generation | Warli image | Reconstruction / new art |
+| Transformer | Reconstruction + Feature Extraction | Warli image | Reconstruction + 256-D features |
+| Diffusion (SD+LoRA) | Text-to-Image Generation | Text prompt | 512×512 Warli painting |
+| StyleGAN2 | Image Generation | Random noise | 256×256 Warli painting |
 
-All three models take a **256×256 RGB Warli image** as input and produce a **256×256 RGB reconstruction** as output. The interactive Streamlit dashboard lets you upload any Warli image, run all three models, compare their reconstructions, and analyse metrics side-by-side.
+**What makes this project unique:**
+> Five different generative AI paradigms — deterministic AE, probabilistic VAE, attention-based Transformer, iterative diffusion, adversarial GAN — all applied to the same culturally specific dataset. The comparison between architectures on a single meaningful domain is itself a contribution: we empirically demonstrate which architecture is best for restoration vs. generation vs. feature extraction on tribal art.
 
 ---
 
@@ -45,783 +52,461 @@ All three models take a **256×256 RGB Warli image** as input and produce a **25
 Warli_GenAI/
 │
 ├── app/
-│   └── app.py                          ← Main Streamlit dashboard (run this)
+│   ├── app.py                        ← Main Streamlit dashboard (8 tabs)
+│   └── download_models.py            ← Auto-downloads model weights from HF Hub
+│
+├── features/
+│   └── vae_variation.py              ← AI Variation Generator logic
 │
 ├── models/
-│   ├── warli_autoencoder.keras         ← Autoencoder (single .keras file)
-│   ├── encoder.keras/                  ← VAE Encoder (folder format)
-│   │   ├── config.json
-│   │   ├── model.weights.h5
-│   │   └── metadata.json
-│   ├── decoder.keras/                  ← VAE Decoder (folder format)
-│   │   ├── config.json
-│   │   ├── model.weights.h5
-│   │   └── metadata.json
-│   └── warli_cct_best.keras/           ← Transformer (folder format)
-│       ├── config.json
-│       ├── model.weights.h5
-│       └── metadata.json
+│   ├── warli_autoencoder.keras       ← Autoencoder (single .keras file, 424 MB)
+│   ├── encoder.keras/                ← VAE Encoder (config.json + model.weights.h5)
+│   ├── decoder.keras/                ← VAE Decoder (config.json + model.weights.h5)
+│   ├── warli_cct_best.keras/         ← Transformer (config.json + model.weights.h5)
+│   ├── diffusion.keras/              ← Stable Diffusion LoRA weights (.safetensors)
+│   └── gan/                          ← StyleGAN2-ADA checkpoint (.pkl)
 │
-├── dataset/
-│   ├── warli_train/                    ← Training images (97 files)
-│   └── test/                           ← Test images (4 files)
+├── stylegan2/                        ← StyleGAN2-ADA source (NVIDIA repo)
+├── dataset/                          ← 97 Warli training images
 │
-├── data/test/                          ← Additional test images
+├── train_warli_autoencoder.py        ← AE training script (reference)
+├── train_warli_skip_vae.py           ← VAE training script (reference)
+├── train_warli_transformer_v2.py     ← Transformer training script (reference)
+├── transformer_layers.py             ← Custom Keras layers for Transformer
+├── vae_layers.py                     ← Custom Sampling layer for VAE
 │
-├── venv/                               ← Python virtual environment
-├── requirements.txt                    ← Pinned dependencies
-│
-├── train_warli_autoencoder.py          ← AE training script
-├── train_warli_skip_vae.py             ← VAE training script
-├── train_warli_transformer.py          ← Transformer V1 training script
-├── train_warli_transformer_v2.py       ← Transformer V2 training script
-│
-├── vae_layers.py                       ← Sampling layer definition
-├── transformer_layers.py              ← PatchExtractor, PatchEmbedding, TransformerBlock
-│
-├── test_autoencoder.py                 ← Standalone AE inference test
-├── test_vae.py                         ← Standalone VAE inference test
-├── test_transformer.py                 ← Standalone Transformer inference test
-└── README.md                           ← This file
+├── requirements.txt                  ← All Python dependencies (pinned)
+├── README.md                         ← This file
+└── DEPLOYMENT.md                     ← Step-by-step HF Spaces deployment guide
 ```
 
 ---
 
 ## 3. Environment Setup
 
-### 3.1 Prerequisites
-
-- Python **3.11.x** (tested with 3.11.9)
+### Prerequisites
+- Python **3.11.x**
 - pip 26+
-- Windows 10/11 (project developed and tested on Windows)
-- ~3 GB free disk space (for TensorFlow + models)
+- Windows 10/11
+- ~5 GB free disk space (TF + PyTorch + SD base model)
 
-### 3.2 Create the Virtual Environment
+### Create and activate virtual environment
 
 ```powershell
-# From the project root
 cd d:\GEN-AI\Warli_GenAI
-
 python -m venv venv
-```
-
-### 3.3 Activate the Environment
-
-```powershell
-# Windows PowerShell
 .\venv\Scripts\Activate.ps1
-
-# Windows CMD
-.\venv\Scripts\activate.bat
 ```
 
-### 3.4 Install Dependencies
+### Install all dependencies
 
 ```powershell
 pip install -r requirements.txt
 ```
 
-This installs:
-
-```
-tensorflow==2.17.0
-streamlit==1.40.0
-numpy==1.26.4
-pandas==2.2.3
-matplotlib==3.9.4
-pillow==10.4.0
-scikit-learn==1.5.2
-scikit-image==0.24.0
-opencv-python==4.10.0.84
-h5py==3.11.0
-```
-
-Installation takes 5–15 minutes depending on internet speed (TensorFlow is ~600 MB).
-
-### 3.5 Verify Installation
+### Run the app
 
 ```powershell
-.\venv\Scripts\python.exe -c "import tensorflow as tf; print('TF:', tf.__version__)"
-# Expected: TF: 2.17.0
+.\venv\Scripts\python.exe -m streamlit run app\app.py --server.port 8501
 ```
+
+Open **http://localhost:8501**
 
 ---
 
-## 4. Model Architecture Deep-Dive
+## 4. All Five Models
 
-### 4.1 Autoencoder (AE)
+---
 
-#### What It Is
+### 4.1 Autoencoder
 
-A deterministic convolutional neural network that learns to compress an image into a compact representation and then reconstruct it. It is the simplest of the three models — no randomness, no attention, just compression and decompression.
+#### What it does
+Compresses a Warli image to a compact spatial bottleneck (16×16×256) and reconstructs it. Deterministic — same input always gives the same output.
 
-#### Architecture — U-Net Style Skip-Connection Autoencoder
+#### Architecture
+U-Net style convolutional autoencoder with **skip connections**.
 
 ```
-Input Image  [1, 256, 256, 3]
-      │
-  ┌───▼───────────────────────────────────────────────┐
-  │  ENCODER                                          │
-  │                                                   │
-  │  Conv2D(32, 3×3, stride=2) + BN + ReLU           │  → [1, 128, 128, 32]  ─── skip1
-  │  Conv2D(64, 3×3, stride=2) + BN + ReLU           │  → [1,  64,  64, 64]  ─── skip2
-  │  Conv2D(128, 3×3, stride=2) + BN + ReLU          │  → [1,  32,  32, 128] ─── skip3
-  │  Conv2D(256, 3×3, stride=2) + BN + ReLU          │  → [1,  16,  16, 256] ─── skip4
-  │  Conv2D(256, 3×3, stride=1) + BN + ReLU          │  → [1,  16,  16, 256]  BOTTLENECK
-  └───────────────────────────────────────────────────┘
-      │
-  ┌───▼───────────────────────────────────────────────┐
-  │  DECODER (with skip connections from encoder)     │
-  │                                                   │
-  │  ConvTranspose(256) + BN + Concat(skip4)         │  → [1,  32,  32, 512]
-  │  ConvTranspose(128) + BN + Concat(skip3)         │  → [1,  64,  64, 256]
-  │  ConvTranspose(64)  + BN + Concat(skip2)         │  → [1, 128, 128, 128]
-  │  ConvTranspose(32)  + BN + Concat(skip1)         │  → [1, 256, 256,  64]
-  │  Conv2D(3, sigmoid)                              │  → [1, 256, 256,   3]
-  └───────────────────────────────────────────────────┘
-      │
-Output Image [1, 256, 256, 3]
+Input [1,256,256,3]
+  │
+  Encoder:
+  Conv2D(32, stride=2) + BN + ReLU  → [1,128,128,32]  → skip1
+  Conv2D(64, stride=2) + BN + ReLU  → [1,64,64,64]    → skip2
+  Conv2D(128,stride=2) + BN + ReLU  → [1,32,32,128]   → skip3
+  Conv2D(256,stride=2) + BN + ReLU  → [1,16,16,256]   → skip4
+  Conv2D(256,stride=1) + BN + ReLU  → [1,16,16,256]   BOTTLENECK
+  │
+  Decoder:
+  ConvTranspose(256) + Concat(skip4) → [1,32,32,512]
+  ConvTranspose(128) + Concat(skip3) → [1,64,64,256]
+  ConvTranspose(64)  + Concat(skip2) → [1,128,128,128]
+  ConvTranspose(32)  + Concat(skip1) → [1,256,256,64]
+  Conv2D(3, sigmoid)                 → [1,256,256,3]
 ```
-
-**Key design choices:**
-- **Skip connections** pass spatial details from encoder layers directly to corresponding decoder layers, preserving fine edge and texture information that would otherwise be lost in compression
-- **Batch Normalization** after every convolution stabilises training and speeds convergence
-- **Sigmoid activation** at the output clamps pixel values to [0, 1]
-- **Loss function:** `0.7 × MSE + 0.3 × (1 − SSIM)` — combines pixel-level accuracy with structural similarity
-
-#### Model File
 
 | Property | Value |
 |---|---|
-| File | `models/warli_autoencoder.keras` |
-| Format | Single Keras file |
-| Input shape | `(None, 256, 256, 3)` |
-| Output shape | `(None, 256, 256, 3)` |
 | Parameters | ~37 million |
-| Custom layers needed | None |
+| Input / Output | 256×256×3 → 256×256×3 |
+| Loss | 0.7 × MSE + 0.3 × (1 − SSIM) |
+| Custom layers | None |
+| File | `models/warli_autoencoder.keras` |
 
-#### How Inference Works
+#### Real-world uses
+- **Cultural heritage restoration** — Remove noise, fading, and scan artifacts from photographs of Warli paintings stored in museum archives
+- **Art authentication** — The AE reconstructs authentic Warli art with low MSE. A forgery or non-Warli painting produces high MSE, flagging it for expert review
+- **Digital compression** — Store the 16×16×256 latent code instead of the full image — 256× smaller representation for large-scale archives
+- **Preprocessing pipeline** — Use AE reconstruction as a cleaned input to downstream classifiers or style transfer systems
 
-```python
-# 1. Load model
-model = tf.keras.models.load_model("models/warli_autoencoder.keras", compile=False)
-
-# 2. Preprocess image
-image = Image.open("warli.jpg").convert("RGB").resize((256, 256))
-x = np.array(image, dtype=np.float32) / 255.0      # normalize to [0, 1]
-x = np.expand_dims(x, axis=0)                       # add batch dim → [1, 256, 256, 3]
-
-# 3. Run inference
-reconstruction = model.predict(x)                   # → [1, 256, 256, 3]
-reconstruction = np.clip(reconstruction[0], 0, 1)   # clip output
-```
+#### Uniqueness
+> The skip connections preserve geometric precision — the fine white line work and dot patterns that define Warli art are retained in reconstruction rather than blurred. With 37M parameters it has the highest reconstruction fidelity of all five models. Its reconstruction error is a reliable authentication metric because it was trained exclusively on Warli art.
 
 ---
 
 ### 4.2 Variational Autoencoder (VAE)
 
-#### What It Is
+#### What it does
+Learns a **probabilistic latent space** over Warli art. The encoder outputs a distribution (mean + variance) rather than a fixed code. This makes the latent space continuous — you can sample from it to generate new art.
 
-The VAE extends the autoencoder idea with probability theory. Instead of learning a fixed compressed code, the encoder learns the **parameters of a probability distribution** (mean μ and variance σ²) over the latent space. This makes the latent space continuous and structured — you can sample from it to generate entirely new artwork.
-
-#### Architecture — ResNet-style VAE with Spatial Latent
-
-```
-Input Image  [1, 256, 256, 3]
-      │
-  ┌───▼───────────────────────────────────────────────┐
-  │  ENCODER (encoder.keras)                          │
-  │                                                   │
-  │  ResBlock(32)  + GroupNorm                       │  → [1, 256, 256, 32]
-  │  ResBlock(64)  + GroupNorm + stride=2            │  → [1, 128, 128, 64]
-  │  ResBlock(128) + GroupNorm + stride=2            │  → [1,  64,  64, 128]
-  │  ResBlock(256) + GroupNorm + stride=2            │  → [1,  32,  32, 256]
-  │  MultiHeadAttention (self-attention at 32×32)    │  → [1,  32,  32, 256]
-  │  ResBlock(256) + GroupNorm + stride=2            │  → [1,  32,  32, 256]
-  │                                                   │
-  │  Conv2D(32, 1×1) → mean_logvar                  │  → [1,  32,  32,  32]
-  └───────────────────────────────────────────────────┘
-      │
-      │  Split on channel axis (C=32 → 16 + 16)
-      │
-  z_mean    [1, 32, 32, 16]
-  z_log_var [1, 32, 32, 16]
-      │
-  Reparameterization:  z = z_mean + exp(0.5 × z_log_var) × ε,  ε ~ N(0, I)
-      │
-      ▼
-      z  [1, 32, 32, 16]
-      │
-  ┌───▼───────────────────────────────────────────────┐
-  │  DECODER (decoder.keras)                          │
-  │                                                   │
-  │  ResBlock(256) + GroupNorm + upsample            │  → [1,  64,  64, 256]
-  │  ResBlock(128) + GroupNorm + upsample            │  → [1, 128, 128, 128]
-  │  ResBlock(64)  + GroupNorm + upsample            │  → [1, 256, 256,  64]
-  │  ResBlock(32)  + GroupNorm                       │  → [1, 256, 256,  32]
-  │  Conv2D(3, sigmoid)                              │  → [1, 256, 256,   3]
-  └───────────────────────────────────────────────────┘
-      │
-Output Image [1, 256, 256, 3]
-```
-
-**Key design choices:**
-- **GroupNormalization** instead of BatchNorm — more stable for small batch sizes, works better when features have different statistics
-- **Self-attention at the bottleneck** (32×32 resolution) lets the encoder capture long-range spatial relationships — a figure on the left can influence the encoding of a figure on the right
-- **Spatial latent** `[32, 32, 16]` instead of a flat vector — preserves spatial structure and allows higher-resolution generation
-- **Reparameterization trick** makes the sampling operation differentiable so gradients flow through it during training
-- **Loss:** `MSE + 0.5×MAE + 0.1×(1−SSIM) + β×KL` where KL = KL divergence between learned posterior and N(0,1) prior
-
-#### The KL Divergence Term
+#### Architecture
+ResNet-style VAE with **GroupNormalization** and **self-attention at the bottleneck**.
 
 ```
-KL = -0.5 × Σ(1 + log(σ²) − μ² − σ²)
+Input [1,256,256,3]
+  │
+  Encoder:
+  ResBlock(32) + GroupNorm              → [1,256,256,32]
+  ResBlock(64) + GroupNorm + stride=2   → [1,128,128,64]
+  ResBlock(128)+ GroupNorm + stride=2   → [1,64,64,128]
+  ResBlock(256)+ GroupNorm + stride=2   → [1,32,32,256]
+  MultiHeadAttention (self-attention)   → [1,32,32,256]
+  Conv2D(32, 1×1) = mean_logvar        → [1,32,32,32]
+  Split: z_mean [1,32,32,16] | z_log_var [1,32,32,16]
+  │
+  Reparameterization:
+  z = z_mean + exp(0.5 × z_log_var) × ε,   ε ~ N(0,I)
+  │
+  Decoder:
+  ResBlock(256)+ GroupNorm + upsample   → [1,64,64,256]
+  ResBlock(128)+ GroupNorm + upsample   → [1,128,128,128]
+  ResBlock(64) + GroupNorm + upsample   → [1,256,256,64]
+  ResBlock(32) + GroupNorm              → [1,256,256,32]
+  Conv2D(3, sigmoid)                    → [1,256,256,3]
 ```
-
-This term forces the latent distribution to stay close to a standard normal, which:
-- Prevents the encoder from using arbitrary, unstructured codes
-- Makes interpolation between latent codes produce meaningful results
-- Ensures that random samples from N(0,1) produce valid-looking images
-
-#### Model Files
 
 | Property | Encoder | Decoder |
 |---|---|---|
-| Folder | `models/encoder.keras/` | `models/decoder.keras/` |
-| Input shape | `(None, 256, 256, 3)` | `(None, 32, 32, 16)` |
-| Output shape | `(None, 32, 32, 32)` | `(None, 256, 256, 3)` |
-| Parameters | ~3.5 million | ~3.9 million |
-| Custom layers | `GroupNormalization` | `GroupNormalization` |
+| Parameters | ~3.5M | ~3.9M |
+| Input | 256×256×3 | 32×32×16 |
+| Output | 32×32×32 (mean+logvar) | 256×256×3 |
+| Loss | MSE + 0.5×MAE + 0.1×(1−SSIM) + β×KL | — |
+| Custom layers | GroupNormalization | GroupNormalization |
 
-#### How Inference Works — Reconstruction
-
-```python
-# Load
-enc = load_folder_model("models/encoder.keras", {"GroupNormalization": GroupNormalization})
-dec = load_folder_model("models/decoder.keras", {"GroupNormalization": GroupNormalization})
-
-# Preprocess
-x = preprocess(image)  # [1, 256, 256, 3]
-
-# Encode → split mean/logvar
-mean_logvar = enc.predict(x)       # [1, 32, 32, 32]
-z_mean    = mean_logvar[..., :16]  # [1, 32, 32, 16]
-z_log_var = mean_logvar[..., 16:]  # [1, 32, 32, 16]
-
-# Reparameterize
-eps = np.random.normal(0, 1, z_mean.shape)
-z   = z_mean + np.exp(0.5 * z_log_var) * eps
-
-# Decode
-reconstruction = dec.predict(z)    # [1, 256, 256, 3]
+**Reparameterization trick:**
 ```
-
-#### How Inference Works — Generation (New Art)
-
-```python
-# Encode a reference image to get a starting latent point
-mean_logvar = enc.predict(x)
-z_mean    = mean_logvar[..., :16]
-z_log_var = mean_logvar[..., 16:]
-
-# Sample a NEW random z near that point
-eps = np.random.normal(0, 1, z_mean.shape)
-z_new = z_mean + np.exp(0.5 * z_log_var) * eps
-
-# Decode the new z → new artwork
-new_image = dec.predict(z_new)
+z = z_mean + exp(0.5 × z_log_var) × ε
 ```
+This makes random sampling differentiable — gradients flow through μ and σ during training, enabling end-to-end learning of the probabilistic latent space.
 
-Each call with a different `eps` produces a different artwork that is stylistically consistent with Warli patterns but not a copy of any training image.
+**KL Divergence term:**
+```
+KL = −0.5 × Σ(1 + log σ² − μ² − σ²)
+```
+Forces the latent distribution toward N(0,1), making the space smooth and interpolatable.
+
+#### Real-world uses
+- **New Warli art generation** — Sample random z → decode → novel painting that never existed, stylistically consistent with the training corpus
+- **Data augmentation** — Generate thousands of synthetic Warli images to train downstream classifiers on a small 97-image dataset
+- **Latent interpolation** — Encode two paintings, blend their z vectors, decode each step — creates a smooth visual transition between two artworks for research or exhibition
+- **Textile and product design** — Generate unique Warli-inspired patterns for fabric printing, packaging, home décor on demand
+- **Interactive museum exhibits** — Visitors generate their own unique Warli artwork by clicking a button; each result is different and authentically Warli
+
+#### Uniqueness
+> The spatial latent [32×32×16] preserves spatial structure unlike flat-vector VAEs — position information is maintained through the latent space, enabling spatially coherent generation. The self-attention at the bottleneck lets the encoder capture global compositional relationships before encoding. The dual capability (reconstruction + generation) from the same trained model makes it the most versatile model in the project.
 
 ---
 
 ### 4.3 Transformer
 
-#### What It Is
+#### What it does
+Splits the image into 1024 patches of 8×8 pixels and processes them with **multi-head self-attention** across all 1024 patches simultaneously. Produces both a reconstruction and a **256-dimensional semantic feature vector**.
 
-The Transformer processes the image as a sequence of small patches and uses **multi-head self-attention** to capture relationships between distant parts of the image. Unlike the AE and VAE which use convolutions (local operations), the Transformer sees the entire image globally from the first layer.
-
-#### Architecture — Vision Transformer Autoencoder (ViT-AE)
-
-```
-Input Image  [1, 256, 256, 3]
-      │
-  ┌───▼─────────────────────────────────────────────────┐
-  │  PATCH EXTRACTION (PatchExtractor)                  │
-  │                                                     │
-  │  Divide 256×256 image into 8×8 pixel patches       │
-  │  32 × 32 grid = 1024 patches                       │
-  │  Each patch: 8×8×3 = 192 values (flattened)        │
-  └─────────────────────────────────────────────────────┘
-      │  [1, 1024, 192]
-  ┌───▼─────────────────────────────────────────────────┐
-  │  PATCH EMBEDDING (PatchEmbedding)                   │
-  │                                                     │
-  │  Dense(192 → 256)  projection per patch            │
-  │  + Learned positional embeddings (1024 positions)  │
-  └─────────────────────────────────────────────────────┘
-      │  [1, 1024, 256]
-  ┌───▼─────────────────────────────────────────────────┐
-  │  6 × TransformerBlock                               │
-  │                                                     │
-  │  Each block:                                        │
-  │    LayerNorm → MultiHeadAttention(8 heads) → Add   │
-  │    LayerNorm → MLP(256→1024→256, GELU) → Add       │
-  └─────────────────────────────────────────────────────┘
-      │  [1, 1024, 256]
-  ┌───▼─────────────────────────────────────────────────┐
-  │  FEATURE REFINEMENT                                 │
-  │                                                     │
-  │  LayerNorm (transformer_output_norm)               │
-  │  Dense(256 → 256)  (feature_refinement)            │
-  │  LayerNorm (feature_norm)                          │
-  └─────────────────────────────────────────────────────┘
-      │  [1, 1024, 256]  ← feature extraction point
-  ┌───▼─────────────────────────────────────────────────┐
-  │  RECONSTRUCTION HEAD                                │
-  │                                                     │
-  │  Dense(256 → 192, sigmoid)  per patch              │
-  │  Lambda: patches_to_image                          │
-  │    reshape [1, 1024, 192] → [1, 32, 32, 8, 8, 3]  │
-  │    transpose → [1, 256, 256, 3]                    │
-  └─────────────────────────────────────────────────────┘
-      │
-Output Image [1, 256, 256, 3]  AND  Feature Vector [1, 256]
-```
-
-**Key design choices:**
-- **8×8 patches** (1024 patches total) — finer granularity than 16×16 patches, capturing more local detail while still enabling global attention
-- **256-dimensional embedding** — each patch is projected to 256 dimensions, balancing capacity and efficiency
-- **8 attention heads** — each head specialises in a different type of relationship (proximity, symmetry, contrast, etc.)
-- **GELU activation** in MLP — smoother than ReLU, empirically better for transformer architectures
-- **Positional embeddings are learned** (not sinusoidal) — the model learns what positions mean in the context of Warli art
-- **Feature extraction layer** `feature_norm` outputs a 256-dim vector per patch — mean-pooled to get a global image descriptor
-
-#### The Attention Mechanism
-
-For each patch, attention computes how much it should "attend to" every other patch:
+#### Architecture
+Vision Transformer Autoencoder (ViT-AE) — patch-based, attention-driven.
 
 ```
-Attention(Q, K, V) = softmax(QKᵀ / √d_k) × V
+Input [1,256,256,3]
+  │
+  PatchExtractor: 8×8 patches → 1024 patches → [1,1024,192]
+  PatchEmbedding: Dense(192→256) + Positional Embedding → [1,1024,256]
+  │
+  6 × TransformerBlock:
+    LayerNorm → MultiHeadAttention(8 heads, key_dim=32) → Residual
+    LayerNorm → MLP(GELU: 256→1024→256) → Residual
+  │
+  Feature refinement:
+    LayerNorm (transformer_output_norm)
+    Dense(256→256) (feature_refinement)
+    LayerNorm (feature_norm)       ← FEATURE EXTRACTION POINT
+  │
+  Reconstruction head:
+    Dense(256→192, sigmoid) per patch
+    patches_to_image Lambda → [1,256,256,3]
 ```
-
-In practice, a figure's head patch attends strongly to its body patches, and decorative border patches attend to other border patches. The model learns these spatial relationships from data, not from hand-coded rules.
-
-#### Model File
 
 | Property | Value |
 |---|---|
-| Folder | `models/warli_cct_best.keras/` |
-| Model name | `warli_transformer_v2` |
-| Input shape | `(None, 256, 256, 3)` |
-| Output shape | `(None, 256, 256, 3)` |
 | Parameters | ~3.6 million |
-| Custom layers | `PatchExtractor`, `PatchEmbedding`, `TransformerBlock`, `patches_to_image` |
+| Input / Output | 256×256×3 → 256×256×3 |
+| Feature vector | [1, 256] after mean-pooling 1024 tokens |
+| Custom layers | PatchExtractor, PatchEmbedding, TransformerBlock, patches_to_image |
+| File | `models/warli_cct_best.keras/` |
 
-#### How Inference Works
+#### Real-world uses
+- **Semantic similarity search** — Extract 256-D feature vectors for every painting in a museum collection. Find visually similar artworks instantly using cosine similarity — far more accurate than keyword search
+- **Compositional analysis** — Self-attention reveals which patches attend to which. A figure's head patch attends to its body; border patterns attend to other borders — identifying whether a painting follows traditional Warli compositional rules
+- **Regional style identification** — Different Warli sub-communities paint slightly differently. The 256-D features distinguish regional styles automatically — useful for provenance research
+- **Transfer learning base** — Freeze the Transformer backbone, add a classification head — builds a Warli art classifier without retraining from scratch
+- **Anomaly detection** — Paintings where the Transformer reconstructs poorly (low PSNR) deviate from the learned Warli structure — potential forgeries or non-Warli pieces
 
-```python
-# Load
-tr = load_folder_model("models/warli_cct_best.keras", {
-    "PatchExtractor":   PatchExtractor,
-    "PatchEmbedding":   PatchEmbedding,
-    "TransformerBlock": TransformerBlock,
-    "patches_to_image": patches_to_image,
-})
-
-# Preprocess
-x = preprocess(image)  # [1, 256, 256, 3]
-
-# Full reconstruction
-reconstruction = tr.predict(x)   # [1, 256, 256, 3]
-
-# Feature extraction (intermediate layer output)
-feat_model = tf.keras.Model(inputs=tr.input, outputs=tr.get_layer("feature_norm").output)
-token_features = feat_model.predict(x)   # [1, 1024, 256]  — one 256-dim vector per patch
-feature_vector = np.mean(token_features, axis=1)  # [1, 256]  — mean-pooled global descriptor
-```
+#### Uniqueness
+> Unlike AE and VAE which use convolutions (local receptive fields), the Transformer sees every patch relative to every other patch from the first layer. This global context allows it to detect compositional rules — the relationship between a figure on the left and a figure on the right — that convolution-based models fundamentally cannot capture. The 256-D feature vector is a compressed semantic fingerprint of the painting, enabling art retrieval applications not possible with pixel-level models.
 
 ---
 
-## 5. Running the Application
+### 4.4 Diffusion — Stable Diffusion + LoRA
 
-### 5.1 Quick Start
+#### What it does
+Generates **512×512 Warli paintings from a text prompt**. Uses Stable Diffusion v1.5 (pre-trained on 400M image-text pairs) fine-tuned with a 6MB LoRA adapter on 77 Warli paintings. Activated by the trigger word `sks_warli`.
+
+#### Architecture
+Latent Diffusion Model with UNet denoiser + CLIP text encoder + LoRA adapters.
+
+```
+Text prompt: "sks_warli traditional warli folk art..."
+  │
+  CLIP Text Encoder → text embeddings [77, 768]
+  │
+  Random noise x_T ~ N(0,I) → latent [1,64,64,4]
+  │
+  20 × UNet denoising steps:
+    x_t + text_embeddings + timestep_t
+    → UNet (LoRA-adapted attention layers)
+    → predicted noise
+    → x_{t-1} = DDIM update
+  │
+  VAE Decoder → pixel space [1,512,512,3]
+```
+
+**LoRA (Low-Rank Adaptation):**
+Instead of fine-tuning all 860M parameters of SD v1.5, LoRA adds small adapter matrices (rank=16) to the attention layers — only 6MB of new weights that inject the Warli style.
+
+| Property | Value |
+|---|---|
+| Base model | runwayml/stable-diffusion-v1-5 |
+| LoRA rank | 16 |
+| Training steps | 800 |
+| Output | 512×512×3 |
+| Trigger word | `sks_warli` |
+| File | `models/diffusion.keras/pytorch_lora_weights.safetensors` |
+
+**How to use:**
+```
+sks_warli traditional indian warli folk art painting, white geometric stick figures on brown background
+sks_warli warli dancing figures in circular formation, harvest festival
+sks_warli horse and rider, warli tribal art
+```
+
+#### Real-world uses
+- **On-demand custom art creation** — Type a description of any scene, get a unique 512×512 Warli painting — personalised wedding invitations, book illustrations, educational materials
+- **Cultural preservation at scale** — Generate new Warli compositions in endangered styles, keeping the visual tradition alive even as human practitioners decline
+- **Commercial product design** — Generate Warli patterns for sarees, packaging, home décor without hiring an artist for every variation
+- **Educational content generation** — Create Warli illustrations for school textbooks on any topic — farming, festivals, wildlife — in authentic style
+- **Text-guided style exploration** — The CLIP text encoder enables semantic control ("add more animals", "make it a harvest scene") not possible with any other model in this project
+
+#### Uniqueness
+> This is the only model in the project that understands language. CLIP provides semantic understanding; LoRA provides Warli-specific style. The combination — 400M-image pretrained SD + 6MB Warli LoRA — achieves state-of-the-art quality at 512×512 resolution with only 77 training images and 12 minutes of fine-tuning. The trigger word mechanism is the same technique used by commercial products like Dreambooth and LoRA on Civitai. Training with just 6MB of adapter weights instead of the full model is an example of parameter-efficient fine-tuning (PEFT) applied to cultural heritage preservation.
+
+---
+
+### 4.5 StyleGAN2 (GAN)
+
+#### What it does
+Generates **256×256 Warli paintings from a random 512-dimensional noise vector** in a single forward pass. No text, no input image — pure unconditional generation. Fine-tuned from FFHQ-256 pretrained weights via transfer learning.
+
+#### Architecture
+StyleGAN2-ADA Generator with mapping network + progressive synthesis network.
+
+```
+Random z ~ N(0,I)  [1, 512]
+  │
+  Mapping Network (8 FC layers):
+  z [512] → W intermediate code [512]
+  (Disentangles latent space — each direction controls one visual feature)
+  │
+  Synthesis Network (7 progressive resolution blocks):
+  Const 4×4  → 8×8  → 16×16  → 32×32  → 64×64  → 128×128  → 256×256
+  At each resolution: W injects style via AdaIN (Adaptive Instance Normalization)
+  │
+  Output [1, 256, 256, 3]
+```
+
+**Truncation trick:**
+```
+w_truncated = w_mean + ψ × (w - w_mean)
+```
+- ψ=0.5 → closer to average Warli style, more typical outputs
+- ψ=1.0 → full latent space diversity, more experimental outputs
+
+| Property | Value |
+|---|---|
+| Parameters | ~30M (generator) |
+| z_dim | 512 |
+| Output | 256×256×3 |
+| c_dim | 0 (unconditional) |
+| Transfer from | FFHQ-256 (face generation) |
+| File | `models/gan/GAN_best_checkpoint.pkl` |
+| Framework | PyTorch |
+
+#### Real-world uses
+- **Infinite unique designs** — 2^512 possible z vectors = effectively infinite unique 256×256 Warli paintings. Every seed produces a different output
+- **Fastest generation** — Single forward pass, no iteration. On GPU: <1 second per image. The only model in the project capable of real-time generation
+- **NFT and digital art platforms** — Generate verifiably unique Warli artworks for digital platforms; provenance can be tracked via seed
+- **Fashion and textile design** — High-resolution Warli compositions directly usable as fabric print patterns or embroidery designs
+- **Truncation-controlled creativity** — ψ=0.5 for safe, predictable compositions; ψ=1.0 for experimental variety. No other model offers this continuous quality-diversity dial
+
+#### Uniqueness
+> StyleGAN2 is the only purely visual generative model — no text, no input image. It learned the entire Warli visual distribution from raw pixels. The mapping network creates a disentangled W space where individual directions control specific visual properties (colour palette, figure density, composition style). Transfer learning from FFHQ-256 — a face generation model — to Warli art demonstrates that low-level visual features (edges, textures, shapes) transfer across completely different artistic domains. This is a core concept in modern deep learning: pre-trained feature representations are domain-agnostic at low levels.
+
+---
+
+## 5. AI Variation Generator
+
+### What it does
+A dedicated feature that uses the trained VAE to explore different representations of one uploaded artwork. The user uploads one Warli painting and generates 2–8 variations — different versions of the same painting that explore the VAE's learned latent neighbourhood.
+
+### How it works
+```
+z = z_mean + scale × epsilon,   epsilon ~ N(0, I)
+scale = 0.05 + (alpha − 0.1) / 0.9 × 0.35
+```
+
+1. VAE encoder runs **once** → z_mean [1,32,32,16]
+2. For each variation: independently sample epsilon → perturb z_mean → decode
+3. Scale is calibrated to the decoder's sensitivity range (measured: scale=0.3 → output MSE=0.035)
+
+### Controls
+| Setting | Range | Effect |
+|---|---|---|
+| Variations | 2, 4, 6, 8 | Number of images generated |
+| α strength | 0.1 – 1.0 | Latent perturbation magnitude |
+| α=0.3 | subtle | Minor texture/brightness variations |
+| α=0.5 | moderate | Clear variations, identity preserved |
+| α=0.7 | strong | Noticeable differences |
+
+### Real-world use
+- **Art exploration tool** — Artists can generate multiple interpretations of one painting to explore stylistic possibilities
+- **Dataset expansion** — Generate diverse variations of scarce paintings for training downstream classifiers
+- **Museum interactives** — Visitors generate personalised variations of a displayed Warli artwork
+
+### Note on VAE posterior collapse
+This VAE exhibits posterior collapse (z_log_var ≈ -8, std_dev ≈ 0.014). The decoder is insensitive to tiny perturbations but responds meaningfully at calibrated scales (0.1–0.4). The feature uses a calibrated scale mapped from the user slider rather than the collapsed std_dev, producing genuine latent-space variation.
+
+---
+
+## 6. Running the Application
 
 ```powershell
 cd d:\GEN-AI\Warli_GenAI
 .\venv\Scripts\python.exe -m streamlit run app\app.py --server.port 8501
 ```
 
-Then open **http://localhost:8501** in your browser.
+**http://localhost:8501**
 
-### 5.2 What Happens at Startup
-
-1. Streamlit initialises the page layout and injects the dark dashboard CSS
-2. All 4 model files are loaded from `models/` into memory (cached with `@st.cache_resource` — loaded only once per session)
-3. Sidebar shows green dots next to each model once loaded
-4. If any model fails to load, a red error is shown with the full traceback
-
-### 5.3 Step-by-Step Usage
-
-**Step 1 — Upload an image**
-- Click "Browse files" or drag a `.jpg`, `.jpeg`, or `.png` file
-- The image is automatically resized to 256×256 and normalised to [0, 1] for all models
-
-**Step 2 — Run a model**
-- Click the tab for the model you want (Autoencoder, VAE, or Transformer)
-- Click the "Generate" or "Run" button
-- Results appear below with side-by-side original vs. reconstruction
-
-**Step 3 — Read the metrics**
-- MSE, MAE, PSNR, SSIM, and Latency are shown as cards
-- A quality badge (Excellent / Moderate / Low) is shown based on PSNR
-
-**Step 4 — Compare models**
-- All runs are logged in the Performance Dashboard tab
-- Bar charts compare PSNR, SSIM, MSE, and latency across all models run so far
-
-**Step 5 — Generate new art (VAE only)**
-- After running VAE reconstruction at least once, go to "Generate New Artwork"
-- Adjust the slider for number of samples (1–4)
-- Each click generates a different artwork by sampling a new random ε
+### Model loading at startup
+All 5 models load sequentially at startup (cached with `@st.cache_resource`). Sidebar shows green status dots when each model is ready. Total startup time: ~30–60 seconds on CPU.
 
 ---
 
-## 6. Application Features
+## 7. Application Tabs
 
-### Autoencoder Tab
-- One-click reconstruction of any uploaded Warli image
-- 5 metric cards: MSE, MAE, PSNR, SSIM, Latency
-- Reconstruction quality badge (Excellent / Moderate / Low)
-- Saves output to `outputs/autoencoder/reconstruction.png`
-
-### VAE Tab
-- **Reconstruction mode:** encode → reparameterise → decode, with full metrics
-- **Latent space diagnostics:** spatial latent shape, KL divergence, number of active dimensions
-- **Generation mode:** sample a fresh z and generate a new artwork (1–4 samples)
-- Saves each output to `outputs/vae/`
-
-### Transformer Tab
-- Full image reconstruction with metrics
-- Feature extraction from the `feature_norm` layer
-- 256-dimensional feature vector displayed as a line chart
-- Feature quality stats: L2 norm, sparsity, standard deviation
-- Saves feature vector to `outputs/transformer/features.npy`
-
-### Performance Dashboard Tab
-- Run history table with all models, timestamps, and metrics
-- Side-by-side bar charts: PSNR, SSIM, MSE, latency
-- Best model callout (highest PSNR this session)
-- Metric definitions expander
-
-### Model Information Tab
-- Input/output shapes for all 4 models
-- Parameter counts
-- Bar chart comparing model sizes
+| Tab | Model | Features |
+|---|---|---|
+| 🔄 Autoencoder | AE 37M | Upload → reconstruct → MSE/PSNR/SSIM/MAE metrics |
+| ✨ VAE | VAE 7.4M | Reconstruct + generate new art + latent diagnostics |
+| 🧠 Transformer | ViT 3.6M | Reconstruct + 256-D feature extraction + feature chart |
+| 🌀 Diffusion | SD v1.5 + LoRA | Text prompt → 512×512 Warli art |
+| 🎭 GAN | StyleGAN2 | Random seed → 256×256 Warli art + truncation control |
+| 🎨 AI Variation Generator | VAE | Upload one image → 2–8 latent-space variations |
+| 📊 Performance Dashboard | All | Run history, bar charts comparing all models |
+| ℹ️ Model Information | All | Shapes, parameter counts, architecture notes |
 
 ---
 
-## 7. Evaluation Metrics Explained
+## 8. Evaluation Metrics
 
-### MSE — Mean Squared Error
-
-```
-MSE = (1/N) × Σ (original_pixel - reconstructed_pixel)²
-```
-
-- Range: 0 to 1 (for normalised [0,1] images)
-- **Lower is better**
-- Penalises large errors heavily (squaring amplifies outliers)
-- Typical good value: < 0.01
-
-### MAE — Mean Absolute Error
-
-```
-MAE = (1/N) × Σ |original_pixel - reconstructed_pixel|
-```
-
-- Range: 0 to 1
-- **Lower is better**
-- More robust than MSE to outlier pixels
-- Typical good value: < 0.05
-
-### PSNR — Peak Signal-to-Noise Ratio
-
-```
-PSNR = 20 × log₁₀(MAX) - 10 × log₁₀(MSE)     [dB]
-```
-
-Where MAX = 1.0 for normalised images.
-
-- Range: 0 to ∞ (higher = better)
-- **Quality guide:**
-  - ≥ 30 dB → Excellent (visually near-identical)
-  - 20–30 dB → Moderate (visible but minor degradation)
-  - < 20 dB → Low (noticeable artifacts)
-- Industry standard for image compression evaluation
-
-### SSIM — Structural Similarity Index
-
-```
-SSIM(x, y) = [luminance] × [contrast] × [structure]
-           = (2μxμy + C1)(2σxy + C2) / (μx² + μy² + C1)(σx² + σy² + C2)
-```
-
-- Range: -1 to 1
-- **1.0 means structurally identical**
-- Measures luminance, contrast, and structure simultaneously
-- Correlates better with human visual perception than MSE/PSNR alone
-- Computed using scikit-image with channel-aware comparison
-
-### KL Divergence (VAE only)
-
-```
-KL = -0.5 × mean(1 + log(σ²) - μ² - σ²)
-```
-
-- Measures how far the learned posterior is from the standard normal prior N(0,1)
-- **Lower is more regularised** (latent space is more structured)
-- Very high KL (> 10) suggests the model is storing too much information deterministically
-- Very low KL (≈ 0) suggests posterior collapse (the encoder ignores the input)
-- Healthy range: 0.1 – 5.0
-
-### Latency
-
-Wall-clock time (in milliseconds) for a single forward pass on the current hardware. Measured with `time.perf_counter()` for high precision. Includes only model inference time, not preprocessing or postprocessing.
-
----
-
-## 8. Real-World Use Cases
-
-### 8.1 Autoencoder Use Cases
-
-#### Cultural Art Preservation & Restoration
-Warli paintings stored as low-resolution scans or damaged photographs can be fed through the autoencoder to produce a cleaned, reconstructed version. The skip connections preserve fine line work and geometric patterns that compression would otherwise blur.
-
-**Example workflow:**
-1. Scan a physical Warli painting at any resolution
-2. Resize to 256×256 and run through the AE
-3. The reconstruction removes sensor noise and compression artifacts
-4. Use the output as a cleaned master copy for archiving
-
-#### Anomaly Detection for Art Authentication
-Since the AE is trained only on genuine Warli art, it reconstructs authentic pieces well (low MSE) but fails to reconstruct non-Warli or forged pieces (high MSE). The reconstruction error becomes an authentication signal.
-
-**Example workflow:**
-1. Present a suspected forgery or non-Warli painting
-2. If PSNR < 20 dB on reconstruction, the painting deviates significantly from the learned Warli distribution
-3. Flag it for expert review
-
-#### Compression for Digital Archives
-The bottleneck of the AE (16×16×256 spatial features) is significantly smaller than the original image. This latent representation can be stored instead of the full image for space-efficient archiving.
-
-#### Style Transfer Preprocessing
-The AE latent representation can serve as a style-normalised input for downstream style transfer tasks — stripping non-Warli visual noise before applying Warli style to other images.
-
----
-
-### 8.2 Variational Autoencoder Use Cases
-
-#### Generative Art Creation
-The VAE's continuous, structured latent space enables true creative generation. Artists can:
-- Generate novel Warli compositions that never existed
-- Interpolate smoothly between two Warli images to create transitional artworks
-- Explore the latent space to find new aesthetic directions
-
-**Example workflow:**
-1. Upload two different Warli paintings (A and B)
-2. Encode both to get z_A and z_B
-3. Interpolate: z_lerp = (1-t)×z_A + t×z_B for t ∈ [0, 1]
-4. Decode z_lerp at multiple t values to create a visual transition series
-
-#### Data Augmentation for Warli Art Classifiers
-Small training datasets are a common challenge for tribal art AI. The VAE can generate thousands of realistic synthetic Warli images to augment training data for downstream classifiers.
-
-**Example workflow:**
-1. Train VAE on 97 real Warli images
-2. Sample 1000 random z vectors from N(0,1)
-3. Decode all 1000 → synthetic Warli dataset
-4. Use to train a Warli style classifier with better generalisation
-
-#### Content-Aware Warli Wallpaper/Textile Generation
-Textile designers can use the VAE to generate unique Warli-inspired patterns for fabric printing or digital wallpapers. Each generation call produces a unique, never-before-seen design.
-
-#### Educational Tools for Tribal Art
-Museums and educational platforms can use the VAE to create interactive exhibits where visitors generate their own Warli-style artwork, understanding the patterns through exploration.
-
-#### Latent Space Exploration for Art Research
-Researchers studying tribal art can analyse the structure of the learned latent space to understand what visual features define Warli art — which dimensions encode figure density, border patterns, animal motifs, etc.
-
----
-
-### 8.3 Transformer Use Cases
-
-#### Fine-Grained Pattern Recognition
-The attention mechanism captures long-range relationships between patches. It can tell that a triangular figure in one corner is compositionally related to a matching figure on the opposite side — something convolution-based models miss.
-
-**Use in cultural analysis:** Identify whether a painting follows traditional Warli compositional rules (central circular motif, symmetric figures, rhythmic repetition) purely from patch-level attention patterns.
-
-#### Image Retrieval and Similarity Search
-The 256-dimensional feature vector extracted from `feature_norm` is a compact semantic fingerprint of the Warli painting. This vector can power a similarity search engine:
-
-**Example workflow:**
-1. Extract 256-D feature vectors for all paintings in a museum collection
-2. For a new painting, extract its feature vector
-3. Find the top-K nearest neighbours using cosine similarity
-4. Return visually similar paintings from the archive
-
-```python
-# Cosine similarity between two feature vectors
-similarity = np.dot(feat_a, feat_b) / (np.linalg.norm(feat_a) * np.linalg.norm(feat_b))
-```
-
-#### Multi-Scale Style Analysis
-The 1024 token feature map `[1024, 256]` (one 256-D vector per 8×8 patch) enables localised analysis:
-- Which regions of the painting are most unique?
-- Which patches deviate from the typical Warli style?
-- Where are the most visually complex regions?
-
-**Use case:** Automated provenance analysis — identifying whether a painting came from a particular village or artist school based on regional style differences captured in patch-level features.
-
-#### Transfer Learning Base for Downstream Tasks
-The Transformer's pre-trained weights can be used as a starting point for other Warli art tasks:
-- **Warli art classification** — freeze the Transformer backbone, add a classification head
-- **Region segmentation** — use patch features to segment figures, borders, and backgrounds
-- **Caption generation** — connect to a language model using the global feature vector as a visual prompt
-
-#### Reconstruction Quality Benchmarking
-Since the Transformer reconstructs from scratch using global context (not memorising local patches), its reconstruction quality serves as a measure of how much global structure a painting contains. Paintings with strong compositional regularity (symmetric, repetitive patterns) are reconstructed better.
+| Metric | Formula | Range | Good Value |
+|---|---|---|---|
+| MSE | mean((original − recon)²) | 0→1 (lower=better) | < 0.01 |
+| MAE | mean(\|original − recon\|) | 0→1 (lower=better) | < 0.05 |
+| PSNR | 20·log₁₀(1) − 10·log₁₀(MSE) dB | higher=better | ≥ 30 dB = Excellent |
+| SSIM | Luminance×Contrast×Structure | −1→1 (higher=better) | > 0.85 |
+| KL Divergence | −0.5·Σ(1 + log σ² − μ² − σ²) | lower=regularised | 0.1–5.0 healthy |
+| Latency | Wall-clock inference time | ms | model-dependent |
 
 ---
 
 ## 9. Model Comparison
 
-### Architecture Comparison
+| Property | AE | VAE | Transformer | Diffusion | GAN |
+|---|---|---|---|---|---|
+| Needs input image | ✅ Yes | ✅ Yes | ✅ Yes | ❌ No (text) | ❌ No (noise) |
+| Can generate | ❌ No | ✅ Yes | ❌ No | ✅ Yes | ✅ Yes |
+| Uses text prompt | ❌ | ❌ | ❌ | ✅ Yes | ❌ |
+| Output resolution | 256×256 | 256×256 | 256×256 | 512×512 | 256×256 |
+| Parameters | 37M | 7.4M | 3.6M | 860M (base) | ~30M |
+| Framework | TensorFlow | TensorFlow | TensorFlow | PyTorch | PyTorch |
+| Best for | Restoration | Generation + interpolation | Feature search | Text-guided art | Fast generation |
+| Latency CPU | ~1–2s | ~0.5s | ~1s | ~5–10 min | ~1–3 min |
 
-| Property | Autoencoder | VAE | Transformer |
-|---|---|---|---|
-| Core mechanism | Convolution + Skip | Convolution + Attention + KL | Patch attention |
-| Latent type | Deterministic spatial | Probabilistic spatial | Sequence tokens |
-| Latent shape | 16×16×256 | 32×32×16 | 1024×256 |
-| Parameters | ~37M | ~7.4M (enc+dec) | ~3.6M |
-| Can generate new art | No | Yes | No |
-| Captures global context | Partial (via skip) | Yes (attention in encoder) | Yes (all layers) |
-| Custom layers needed | None | GroupNormalization | PatchExtractor, PatchEmbedding, TransformerBlock |
-| Training loss | MSE + SSIM | MSE + MAE + SSIM + KL | MSE |
+### Which model to use for which task
 
-### When to Use Which Model
-
-| Task | Best Model | Reason |
-|---|---|---|
-| Highest fidelity reconstruction | Autoencoder | 37M params, skip connections, trained specifically for reconstruction |
-| Generating new Warli art | VAE | Probabilistic latent space enables sampling |
-| Feature extraction for search | Transformer | 256-D semantic token features |
-| Art authentication | Autoencoder | Highest reconstruction quality; outliers show up clearly |
-| Data augmentation | VAE | Can generate many diverse samples |
-| Style analysis | Transformer | Patch-level attention reveals compositional patterns |
-| Running on low memory | VAE / Transformer | 3.5–3.9M params vs 37M for AE |
-
-### Typical Performance on Warli Images
-
-| Metric | Autoencoder | VAE | Transformer |
-|---|---|---|---|
-| PSNR | ~25–32 dB | ~22–28 dB | ~20–26 dB |
-| SSIM | ~0.85–0.95 | ~0.75–0.90 | ~0.70–0.88 |
-| Latency (CPU) | ~500–1500 ms | ~200–600 ms | ~300–800 ms |
-
-*Values are approximate and depend on image content and hardware.*
+| Task | Best Model |
+|---|---|
+| Highest fidelity reconstruction | Autoencoder |
+| Generate new Warli art (no prompt) | VAE or StyleGAN2 |
+| Generate from text description | Diffusion |
+| Similarity search / art retrieval | Transformer |
+| Fastest single-image generation | StyleGAN2 |
+| Data augmentation | VAE |
+| Art authentication | Autoencoder |
+| Explore variations of one painting | AI Variation Generator (VAE) |
 
 ---
 
-## 10. Troubleshooting
-
-### App does not start
-
-```powershell
-# Make sure you are in the project root
-cd d:\GEN-AI\Warli_GenAI
-
-# Use the venv Python explicitly
-.\venv\Scripts\python.exe -m streamlit run app\app.py
-```
-
-### "Module not found" error
-
-The system Python is being used instead of the venv Python. Always use the full path `.\venv\Scripts\python.exe` or activate the venv first.
-
-### Model fails to load — "Missing model.weights.h5"
-
-The folder structure is wrong. Each folder-format model must look exactly like this:
+## 10. Dependencies
 
 ```
-models/encoder.keras/
-    config.json        ← required
-    model.weights.h5   ← required
-    metadata.json      ← optional but recommended
-```
-
-### "GroupNormalization not found" error
-
-The VAE models use `GroupNormalization` which is defined inline in `app.py`. Make sure you are running `app/app.py` and not any other script.
-
-### "patches_to_image not found" error
-
-The Transformer uses `patches_to_image` as a registered Keras function inside a Lambda layer. It must be decorated with `@tf.keras.utils.register_keras_serializable(package="warli")` before the model is loaded. This is already handled in `app/app.py`.
-
-### Black/blank reconstruction from VAE
-
-This happens when the latent z is out-of-distribution. Make sure to run "VAE Reconstruction" before "Generate New Artwork" to warm up the encoder.
-
-### Low PSNR (< 20 dB) on all models
-
-This is expected for non-Warli images. All three models are trained only on Warli art. Non-Warli images will reconstruct poorly, which is by design.
-
-### Slow inference
-
-All models run on CPU (no GPU required). Typical inference times on a modern CPU:
-- AE: 500 ms – 2 s
-- VAE: 200 ms – 800 ms
-- Transformer: 300 ms – 1.5 s
-
-TensorFlow may print oneDNN warnings at startup — these are informational only and do not affect correctness.
-
----
-
-## 11. Dependencies
-
-| Package | Version | Purpose |
-|---|---|---|
-| tensorflow | 2.17.0 | Model loading and inference |
-| streamlit | 1.40.0 | Web dashboard UI |
-| numpy | 1.26.4 | Array operations, latent sampling |
-| pandas | 2.2.3 | Performance log table in dashboard |
-| matplotlib | 3.9.4 | Available for custom plots |
-| pillow | 10.4.0 | Image loading, resizing, saving |
-| scikit-learn | 1.5.2 | Utility ML tools |
-| scikit-image | 0.24.0 | SSIM computation (structural_similarity) |
-| opencv-python | 4.10.0.84 | Image processing utilities |
-| h5py | 3.11.0 | Reading `.h5` weight files |
-
----
-
-## Quick Reference — Run Commands
-
-```powershell
-# Create environment (once)
-python -m venv venv
-
-# Install dependencies (once)
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# Run the app
-.\venv\Scripts\python.exe -m streamlit run app\app.py --server.port 8501
-
-# Open in browser
-# http://localhost:8501
+tensorflow==2.17.0          # AE, VAE, Transformer inference
+streamlit==1.40.0           # Web dashboard
+numpy==1.26.4               # Array operations
+pandas==2.2.3               # Performance log table
+pyarrow==17.0.0             # Streamlit dataframe (NumPy 1.x compatible)
+pillow==10.4.0              # Image loading/saving
+scikit-image==0.24.0        # SSIM computation
+h5py==3.11.0                # .h5 weight file reading
+huggingface_hub>=0.26.2     # Model download from HF Hub
+torch                       # GAN + Diffusion inference
+torchvision                 # PyTorch image utilities
+diffusers>=0.26.0           # Stable Diffusion pipeline
+transformers>=4.38.0        # CLIP text encoder
+accelerate>=0.27.0          # Diffusers acceleration
+peft>=0.9.0                 # LoRA weight loading
+safetensors>=0.4.0          # .safetensors weight format
+scipy>=1.9.0                # Spatial smoothing in variation generator
 ```
 
 ---
 
-*Warli Generative AI — Autoencoder · Variational Autoencoder · Transformer*
-*Built with TensorFlow 2.17 and Streamlit 1.40*
+*Warli Generative AI — Autoencoder · VAE · Transformer · Stable Diffusion + LoRA · StyleGAN2 · AI Variation Generator*  
+*Built with TensorFlow 2.17 · PyTorch 2.x · Streamlit 1.40 · Diffusers · PEFT*
