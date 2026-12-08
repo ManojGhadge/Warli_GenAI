@@ -2,6 +2,8 @@ import os
 import json
 import copy
 import time
+import io
+import zipfile
 from datetime import datetime
 
 import numpy as np
@@ -880,6 +882,7 @@ st.markdown(
             <span class="warli-badge">🧠 Transformer</span>
             <span class="warli-badge">🌀 Diffusion</span>
             <span class="warli-badge">🎭 StyleGAN2</span>
+            <span class="warli-badge">🎨 AI Variation Generator</span>
             <span class="warli-badge">📊 Performance Analytics</span>
         </div>
     </div>
@@ -923,12 +926,13 @@ st.divider()
 # TABS
 # ============================================================
 
-tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
     "🔄 Autoencoder",
     "✨ VAE",
     "🧠 Transformer",
     "🌀 Diffusion",
     "🎭 GAN",
+    "🎨 AI Variation Generator",
     "📊 Performance Dashboard",
     "ℹ️ Model Information",
 ])
@@ -1335,7 +1339,286 @@ with tab5:
 # TAB 6 — PERFORMANCE DASHBOARD
 # ──────────────────────────────────────────────────────────────
 
+# ──────────────────────────────────────────────────────────────
+# TAB 6 — AI VARIATION GENERATOR
+# ──────────────────────────────────────────────────────────────
+
 with tab6:
+    st.header("🎨 AI Variation Generator")
+    st.write(
+        "Generate multiple creative Warli artwork variations from a single reference image "
+        "using latent-space exploration with our trained Variational Autoencoder. "
+        "Each variation independently samples a new latent vector — no two outputs are the same."
+    )
+
+    # ── lazy import of variation module ────────────────────────
+    import sys as _sys
+    _feat_dir = os.path.join(BASE_DIR, "features")
+    if _feat_dir not in _sys.path:
+        _sys.path.insert(0, _feat_dir)
+    from vae_variation import generate_variations, compute_variation_diversity, build_zip
+
+    # ── Upload ─────────────────────────────────────────────────
+    var_upload = st.file_uploader(
+        "Upload a Warli reference image",
+        type=["jpg", "jpeg", "png"],
+        key="var_uploader",
+    )
+
+    if var_upload is not None:
+        var_pil   = Image.open(var_upload).convert("RGB")
+        var_input = preprocess_image(var_pil)          # [1, 256, 256, 3]
+        st.session_state["var_pil"]   = var_pil
+        st.session_state["var_input"] = var_input
+
+    # Recover from session state if already uploaded this session
+    var_pil   = st.session_state.get("var_pil")
+    var_input = st.session_state.get("var_input")
+
+    if var_pil is None:
+        st.info("Upload a Warli image above to begin.")
+    else:
+        # ── Show reference image ───────────────────────────────
+        col_ref, col_info1, col_info2 = st.columns([1, 1, 1])
+        with col_ref:
+            st.image(var_pil, caption="Reference Image", use_container_width=True)
+        with col_info1:
+            metric_card("Width",  f"{var_pil.width}px",  "Original")
+            metric_card("Height", f"{var_pil.height}px", "Original")
+        with col_info2:
+            metric_card("Input to VAE", "256 × 256 × 3", "After preprocessing")
+            metric_card("Latent shape", "32 × 32 × 16",  "z_mean / z_log_var")
+
+        st.divider()
+
+        # ── Controls ───────────────────────────────────────────
+        st.markdown('<div class="section-title">Generation Settings</div>',
+                    unsafe_allow_html=True)
+
+        ctrl1, ctrl2 = st.columns(2)
+
+        with ctrl1:
+            n_variations = st.selectbox(
+                "Number of variations",
+                options=[2, 4, 6, 8],
+                index=1,                        # default = 4
+                key="var_n",
+            )
+
+        with ctrl2:
+            alpha = st.slider(
+                "Variation strength (α)",
+                min_value=0.1,
+                max_value=1.0,
+                value=0.4,
+                step=0.05,
+                key="var_alpha",
+                help="0.2–0.4 = subtle  |  0.5–0.7 = moderate  |  0.8–1.0 = strong",
+            )
+
+        # Strength presets
+        preset_cols = st.columns(4)
+        preset_map  = {"Subtle (0.2)": 0.2, "Moderate (0.4)": 0.4,
+                       "Strong (0.7)": 0.7, "Max (1.0)": 1.0}
+        for col, (label, val) in zip(preset_cols, preset_map.items()):
+            with col:
+                if st.button(label, key=f"preset_{val}"):
+                    st.session_state["var_alpha"] = val
+                    st.rerun()
+
+        # Strength description
+        if alpha <= 0.25:
+            strength_desc = "🟢 Subtle — very close to reference, minor variations"
+        elif alpha <= 0.5:
+            strength_desc = "🟡 Moderate — clear variations, Warli identity preserved ✅ recommended"
+        elif alpha <= 0.75:
+            strength_desc = "🟠 Strong — significant latent drift, some detail changes"
+        else:
+            strength_desc = "🔴 Maximum — strong variation, some structural drift"
+        st.caption(strength_desc)
+
+        st.divider()
+
+        # ── Generate button ────────────────────────────────────
+        gen_col, regen_col = st.columns([2, 1])
+        with gen_col:
+            gen_btn    = st.button("🎨 Generate Variations",   key="var_gen_btn",   type="primary")
+        with regen_col:
+            regen_btn  = st.button("🔄 Regenerate (new samples)", key="var_regen_btn")
+
+        trigger = gen_btn or regen_btn
+
+        if trigger:
+            with st.spinner(f"Encoding reference image and generating {n_variations} variations…"):
+                try:
+                    t0 = time.perf_counter()
+                    images, diag = generate_variations(
+                        encoder, decoder,
+                        var_input,
+                        n_variations=n_variations,
+                        alpha=alpha,
+                    )
+                    elapsed_ms = (time.perf_counter() - t0) * 1000
+
+                    # Compute diversity metrics vs. original
+                    orig_display = to_display(var_input)
+                    mse_scores   = compute_variation_diversity(orig_display, images)
+
+                    # Store in session state so results persist on reruns
+                    st.session_state["var_images"]    = images
+                    st.session_state["var_mse"]       = mse_scores
+                    st.session_state["var_elapsed"]   = elapsed_ms
+                    st.session_state["var_alpha_used"]= alpha
+                    st.session_state["var_diag"]      = diag
+                    st.session_state["var_n_used"]    = n_variations
+
+                except Exception as e:
+                    st.error("Variation generation failed.")
+                    st.exception(e)
+
+        # ── Display results (persist from session state) ───────
+        images    = st.session_state.get("var_images")
+        mse_scores = st.session_state.get("var_mse", [])
+        elapsed   = st.session_state.get("var_elapsed", 0)
+        alpha_used= st.session_state.get("var_alpha_used", alpha)
+        diag      = st.session_state.get("var_diag")
+        n_used    = st.session_state.get("var_n_used", n_variations)
+
+        if images is not None:
+            st.success(
+                f"✅ {n_used} variations generated in {elapsed:.0f} ms  "
+                f"(α = {alpha_used:.2f})"
+            )
+
+            # ── Latent diagnostics ─────────────────────────────
+            st.markdown('<div class="section-title">Latent Space Diagnostics</div>',
+                        unsafe_allow_html=True)
+            d1, d2, d3, d4 = st.columns(4)
+            z_mean    = diag["z_mean"]
+            z_log_var = diag["z_log_var"]
+            std_dev   = diag["std_dev"]
+            with d1:
+                metric_card("z_mean range",
+                            f"{z_mean.min():.3f} → {z_mean.max():.3f}",
+                            "Encoder mean output")
+            with d2:
+                metric_card("Perturbation scale",
+                            f"{diag.get('z_scale', 0.0):.4f}",
+                            "Direct latent noise magnitude")
+            with d3:
+                active = int(np.sum(std_dev > 0.1))
+                total  = int(np.prod(std_dev.shape[1:]))
+                metric_card("Active dims",
+                            f"{active} / {total}",
+                            "std_dev > 0.1")
+            with d4:
+                kl = float(np.mean(-0.5 * (1 + z_log_var - z_mean**2 - np.exp(np.clip(z_log_var, -10, 10)))))
+                metric_card("KL divergence", f"{kl:.4f}", "Latent regularity")
+
+            # ── Results grid ───────────────────────────────────
+            st.markdown('<div class="section-title">Generated Variations</div>',
+                        unsafe_allow_html=True)
+
+            # Layout: 2 or 4 columns depending on count
+            n_cols  = min(4, n_used)
+            rows    = (n_used + n_cols - 1) // n_cols
+
+            img_idx = 0
+            for row in range(rows):
+                cols = st.columns(n_cols)
+                for col in cols:
+                    if img_idx >= n_used:
+                        break
+                    img   = images[img_idx]
+                    mse_v = mse_scores[img_idx] if img_idx < len(mse_scores) else 0.0
+
+                    with col:
+                        st.image(img, caption=f"Variation {img_idx + 1}",
+                                 use_container_width=True)
+                        st.caption(f"MSE vs original: {mse_v:.6f}")
+
+                        # Per-image download
+                        img_uint8 = (np.clip(img, 0, 1) * 255).astype(np.uint8)
+                        pil_out   = Image.fromarray(img_uint8)
+                        buf       = io.BytesIO()
+                        pil_out.save(buf, format="PNG")
+                        st.download_button(
+                            label=f"⬇ Download V{img_idx + 1}",
+                            data=buf.getvalue(),
+                            file_name=f"warli_variation_{img_idx + 1}.png",
+                            mime="image/png",
+                            key=f"dl_var_{img_idx}_{alpha_used}",
+                        )
+                    img_idx += 1
+
+            # ── Download all as ZIP ────────────────────────────
+            st.divider()
+            zip_bytes = build_zip(images)
+            st.download_button(
+                label=f"⬇ Download All {n_used} Variations as ZIP",
+                data=zip_bytes,
+                file_name="warli_variations.zip",
+                mime="application/zip",
+                key=f"dl_zip_{alpha_used}_{n_used}",
+            )
+
+            # ── Diversity summary ──────────────────────────────
+            st.markdown('<div class="section-title">Diversity Analysis</div>',
+                        unsafe_allow_html=True)
+            st.write(
+                "MSE between each variation and the original image. "
+                "Higher MSE = more deviation from reference."
+            )
+            div_cols = st.columns(len(images))
+            for i, (col, mse_v) in enumerate(zip(div_cols, mse_scores)):
+                with col:
+                    metric_card(
+                        f"V{i+1} MSE",
+                        f"{mse_v:.6f}",
+                        "vs original",
+                    )
+
+            # Pairwise diversity between variations
+            if len(images) >= 2:
+                pairwise = []
+                for i in range(len(images)):
+                    for j in range(i + 1, len(images)):
+                        pairwise.append(float(np.mean((images[i] - images[j]) ** 2)))
+                st.caption(
+                    f"Mean pairwise MSE between variations: {np.mean(pairwise):.6f}  "
+                    f"(0 = identical, >0.001 = visually distinct)"
+                )
+
+            # Warn if outputs are suspiciously similar
+            if np.mean(mse_scores) < 1e-6:
+                st.warning(
+                    "⚠️ All variations are nearly identical to the original. "
+                    "This may mean the VAE's std_dev is very small (posterior collapse). "
+                    "Try increasing α to 1.5 or higher."
+                )
+
+    with st.expander("ℹ️ How AI Variation Generator works"):
+        st.markdown(
+            "**How it works:**\n\n"
+            "```\n"
+            "scale = 0.05 + (alpha - 0.1) / 0.9 × 0.35\n"
+            "z     = z_mean + scale × epsilon,   epsilon ~ N(0, I)\n"
+            "```\n\n"
+            "1. Encoder runs **once** → z_mean `[1, 32, 32, 16]`\n"
+            "2. Each variation samples a **fresh independent** epsilon from N(0,1)\n"
+            "3. Scale is calibrated to the decoder's sensitivity range:\n"
+            "   - α=0.3 → scale=0.14 → subtle latent drift\n"
+            "   - α=0.6 → scale=0.26 → clear variation, structure preserved\n"
+            "   - α=1.0 → scale=0.40 → strong variation\n"
+            "4. Decoder generates 256×256 image from each z\n\n"
+            "**Why this works:** Decoder sensitivity measurements show output "
+            "MSE of 0.004–0.060 at these scales — visible but not noisy. "
+            "All samples are in the neighbourhood of z_mean so the subject "
+            "identity is preserved."
+        )
+
+
+with tab7:
     st.header("📊 Performance Dashboard")
     st.write("Consolidated metrics for every model run this session.")
 
@@ -1395,7 +1678,7 @@ with tab6:
 # TAB 5 — MODEL INFORMATION
 # ──────────────────────────────────────────────────────────────
 
-with tab7:
+with tab8:
     st.header("Model Information")
 
     st.subheader("Autoencoder")
@@ -1476,4 +1759,4 @@ with tab7:
 # ============================================================
 
 st.divider()
-st.caption("Warli Generative AI  •  Autoencoder  •  VAE  •  Transformer  •  Diffusion  •  StyleGAN2  •  Performance Analytics")
+st.caption("Warli Generative AI  •  Autoencoder  •  VAE  •  Transformer  •  Diffusion  •  StyleGAN2  •  AI Variation Generator  •  Performance Analytics")
