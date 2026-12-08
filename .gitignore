@@ -23,6 +23,8 @@ __pycache__/
 *.pt
 *.onnx
 *.npy
+*.pkl
+*.safetensors
 
 # Re-include model folders and their .gitkeep files so the
 # directory structure ships with the repo (needed by the app
@@ -31,6 +33,8 @@ __pycache__/
 !models/encoder.keras/
 !models/decoder.keras/
 !models/warli_cct_best.keras/
+!models/gan/
+!models/diffusion.keras/
 !models/**/.gitkeep
 
 # Keep classifier architecture JSONs (small, no weights)
