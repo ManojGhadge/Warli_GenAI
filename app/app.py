@@ -12,27 +12,7 @@ import tensorflow as tf
 from PIL import Image
 
 # ============================================================
-# AUTO-DOWNLOAD MODELS FROM HUGGING FACE HUB
-# (runs only when model files are missing — skipped locally)
-# ============================================================
-try:
-    from app.download_models import all_models_present, download_all
-except ImportError:
-    from download_models import all_models_present, download_all
-
-if not all_models_present():
-    with st.spinner("Downloading models from Hugging Face Hub (first run only)…"):
-        download_all()
-
-try:
-    from skimage.metrics import structural_similarity as sk_ssim
-    SKIMAGE_AVAILABLE = True
-except Exception:
-    SKIMAGE_AVAILABLE = False
-
-
-# ============================================================
-# PAGE CONFIGURATION
+# PAGE CONFIGURATION — must be first Streamlit command
 # ============================================================
 
 st.set_page_config(
@@ -41,6 +21,25 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+# ============================================================
+# AUTO-DOWNLOAD MODELS FROM HUGGING FACE HUB
+# ============================================================
+import importlib.util as _ilu, sys as _sys
+_dm_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "download_models.py")
+_spec = _ilu.spec_from_file_location("download_models", _dm_path)
+_dm   = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(_dm)
+
+if not _dm.all_models_present():
+    with st.spinner("Downloading models from Hugging Face Hub (first run only)…"):
+        _dm.download_all()
+
+try:
+    from skimage.metrics import structural_similarity as sk_ssim
+    SKIMAGE_AVAILABLE = True
+except Exception:
+    SKIMAGE_AVAILABLE = False
 
 
 # ============================================================
@@ -246,6 +245,13 @@ VAE_DECODER_DIR  = os.path.join(MODELS_DIR, "decoder.keras")
 # Transformer  → folder package
 TRANSFORMER_DIR  = os.path.join(MODELS_DIR, "warli_cct_best.keras")
 
+# Diffusion    → folder package
+DIFFUSION_DIR    = os.path.join(MODELS_DIR, "diffusion.keras")
+
+# GAN          → StyleGAN2-ADA pkl file
+GAN_PKL_PATH     = os.path.join(MODELS_DIR, "gan", "GAN_best_checkpoint.pkl")
+STYLEGAN2_DIR    = os.path.join(BASE_DIR, "stylegan2")
+
 
 # ============================================================
 # CUSTOM LAYER: GroupNormalization  (needed for VAE)
@@ -381,6 +387,34 @@ class TransformerBlock(tf.keras.layers.Layer):
         return cfg
 
 
+# ============================================================
+# CUSTOM LAYERS: Diffusion UNet
+# ============================================================
+
+@tf.keras.utils.register_keras_serializable(package="warli")
+class SinusoidalEmbedding(tf.keras.layers.Layer):
+    def __init__(self, dim=32, **kwargs):
+        super().__init__(**kwargs); self.dim = dim
+    def call(self, x):
+        x = tf.cast(x, tf.float32)
+        half = self.dim // 2
+        freqs = tf.exp(-tf.math.log(10000.0) * tf.range(half, dtype=tf.float32) / float(half))
+        args  = x[:, None] * freqs[None, :]
+        emb   = tf.concat([tf.sin(args), tf.cos(args)], axis=-1)
+        return tf.cast(emb, self.compute_dtype)
+    def get_config(self):
+        c = super().get_config(); c["dim"] = self.dim; return c
+
+@tf.keras.utils.register_keras_serializable()
+class GetItem(tf.keras.layers.Layer):
+    """Identity pass-through — slice args are dropped during config patching."""
+    def __init__(self, **kwargs): super().__init__(**kwargs)
+    def call(self, inputs):
+        if isinstance(inputs, (list, tuple)): return inputs[0]
+        return inputs
+    def get_config(self): return super().get_config()
+
+
 # patches_to_image: registered as a serializable function so the
 # Transformer's Lambda layer can be restored from config.json
 # Input:  [B, num_patches, patch_size*patch_size*C]  (1024 patches, patch_size=8, C=3  → 192)
@@ -472,6 +506,38 @@ def load_transformer():
         "patches_to_image": patches_to_image,
     }
     return load_folder_model(TRANSFORMER_DIR, custom_objs)
+
+
+@st.cache_resource
+def load_diffusion():
+    """Load Stable Diffusion v1.5 + Warli LoRA weights."""
+    import torch
+    from diffusers import StableDiffusionPipeline
+    pipe = StableDiffusionPipeline.from_pretrained(
+        "runwayml/stable-diffusion-v1-5",
+        dtype=torch.float32,
+        safety_checker=None,
+    )
+    pipe = pipe.to("cpu")
+    pipe.load_lora_weights(DIFFUSION_DIR)
+    pipe.set_progress_bar_config(disable=True)
+    return pipe
+
+
+@st.cache_resource
+def load_gan():
+    """Load StyleGAN2-ADA Generator from pkl — requires stylegan2/ folder."""
+    import sys
+    if STYLEGAN2_DIR not in sys.path:
+        sys.path.insert(0, STYLEGAN2_DIR)
+    # Disable custom CUDA ops — required for CPU inference
+    from torch_utils.ops import conv2d_gradfix, grid_sample_gradfix
+    conv2d_gradfix.enabled      = False
+    grid_sample_gradfix.enabled = False
+    import legacy, torch
+    with open(GAN_PKL_PATH, "rb") as f:
+        G = legacy.load_network_pkl(f)["G_ema"].eval().float()
+    return G
 
 
 # ============================================================
@@ -634,6 +700,42 @@ def extract_transformer_features(model, x):
     return token_feats, feat_vec, ms
 
 
+def diffusion_generate(pipe, prompt, num_steps=20, guidance=7.5, seed=None):
+    """
+    Generate a 512x512 Warli image using Stable Diffusion v1.5 + LoRA.
+    The LoRA was fine-tuned with trigger word 'sks_warli'.
+    """
+    import torch
+    t0 = time.perf_counter()
+    generator = torch.Generator("cpu").manual_seed(seed) if seed is not None else None
+    result = pipe(
+        prompt=prompt,
+        negative_prompt="blurry, low quality, modern, photo, realistic, 3d, watermark",
+        num_inference_steps=num_steps,
+        guidance_scale=guidance,
+        width=512,
+        height=512,
+        generator=generator,
+    ).images[0]
+    ms  = (time.perf_counter() - t0) * 1000
+    out = np.array(result, dtype=np.float32) / 255.0
+    return out, ms
+
+
+def gan_generate(G, seed=None, truncation=0.7):
+    """Generate one 256×256 Warli image from StyleGAN2 Generator."""
+    import torch
+    t0 = time.perf_counter()
+    rng = np.random.RandomState(seed) if seed is not None else np.random
+    z = torch.from_numpy(rng.randn(1, G.z_dim)).float()
+    c = torch.zeros([1, G.c_dim])
+    with torch.no_grad():
+        img = G(z, c, truncation_psi=truncation, noise_mode="const")
+    img = (img.permute(0, 2, 3, 1) * 127.5 + 128).clamp(0, 255).to(torch.uint8)[0].numpy()
+    ms  = (time.perf_counter() - t0) * 1000
+    return (img.astype(np.float32) / 255.0), ms
+
+
 # ============================================================
 # SAVE IMAGE UTILITY
 # ============================================================
@@ -655,6 +757,8 @@ model_status = {
     "VAE Encoder":    False,
     "VAE Decoder":    False,
     "Transformer":    False,
+    "Diffusion":      False,
+    "GAN":            False,
 }
 load_error = None
 
@@ -668,6 +772,12 @@ try:
 
     transformer = load_transformer()
     model_status["Transformer"] = True
+
+    diffusion = load_diffusion()
+    model_status["Diffusion"] = True
+
+    gan_generator = load_gan()
+    model_status["GAN"] = True
 
     models_loaded = True
 except Exception as e:
@@ -768,6 +878,8 @@ st.markdown(
             <span class="warli-badge">🖼️ Autoencoder</span>
             <span class="warli-badge">✨ Variational Autoencoder</span>
             <span class="warli-badge">🧠 Transformer</span>
+            <span class="warli-badge">🌀 Diffusion</span>
+            <span class="warli-badge">🎭 StyleGAN2</span>
             <span class="warli-badge">📊 Performance Analytics</span>
         </div>
     </div>
@@ -811,10 +923,12 @@ st.divider()
 # TABS
 # ============================================================
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
     "🔄 Autoencoder",
     "✨ VAE",
     "🧠 Transformer",
+    "🌀 Diffusion",
+    "🎭 GAN",
     "📊 Performance Dashboard",
     "ℹ️ Model Information",
 ])
@@ -1054,10 +1168,174 @@ with tab3:
 
 
 # ──────────────────────────────────────────────────────────────
-# TAB 4 — PERFORMANCE DASHBOARD
+# TAB 4 — DIFFUSION (Stable Diffusion v1.5 + LoRA)
 # ──────────────────────────────────────────────────────────────
 
 with tab4:
+    st.header("🌀 Stable Diffusion + LoRA — Warli Art Generation")
+    st.write(
+        "Stable Diffusion v1.5 fine-tuned with a Warli-specific LoRA adapter "
+        "(rank=16, trained 800 steps). Generates 512×512 Warli paintings from a text prompt. "
+        "No input image needed — purely text-to-image."
+    )
+    st.warning("⚠️ Runs on CPU — expect **5–15 minutes per image**. The model IS running. Do not click again while waiting.")
+
+    DEFAULT_PROMPT = "sks_warli traditional indian warli folk art painting, white geometric stick figures on earthy terracotta brown background"
+
+    prompt_text = st.text_area(
+        "Prompt",
+        value=DEFAULT_PROMPT,
+        height=80,
+        help="Start with 'sks_warli' — this is the LoRA trigger word that activates the Warli style."
+    )
+
+    col_a, col_b, col_c = st.columns(3)
+    with col_a:
+        diff_steps    = st.slider("Steps", 10, 50, 20, 5, help="More steps = better quality, slower")
+    with col_b:
+        diff_guidance = st.slider("Guidance scale", 3.0, 15.0, 7.5, 0.5, help="Higher = closer to prompt")
+    with col_c:
+        diff_num      = st.slider("Images", 1, 4, 1)
+
+    diff_seed_on  = st.checkbox("Fixed seed", key="diff_seed_check")
+    diff_seed_val = int(st.number_input("Seed", value=42, step=1, key="diff_seed_num")) if diff_seed_on else None
+
+    if st.button("🌀 Generate Warli Art", key="diff_btn"):
+        with st.spinner(f"Running Stable Diffusion + LoRA ({diff_steps} steps)… please wait."):
+            try:
+                cols = st.columns(diff_num)
+                latencies = []
+                for i in range(diff_num):
+                    s = (diff_seed_val + i) if diff_seed_val is not None else None
+                    gen_out, gen_ms = diffusion_generate(
+                        diffusion,
+                        prompt=prompt_text,
+                        num_steps=diff_steps,
+                        guidance=diff_guidance,
+                        seed=s,
+                    )
+                    latencies.append(gen_ms)
+                    path = save_image(gen_out, "diffusion", f"generated_{i+1}.png")
+                    with cols[i]:
+                        st.image(gen_out, caption=f"Generated {i+1}", use_container_width=True)
+                        st.caption(f"{gen_ms:.0f} ms  •  seed={s}")
+
+                avg_ms = float(np.mean(latencies))
+                st.success(f"✅ Done — {avg_ms:.0f} ms per image")
+
+                st.markdown('<div class="section-title">Generation Stats</div>', unsafe_allow_html=True)
+                g1, g2, g3, g4 = st.columns(4)
+                with g1: metric_card("Base Model",   "SD v1.5",           "Stable Diffusion")
+                with g2: metric_card("LoRA Rank",    "16",                "Fine-tune adapter size")
+                with g3: metric_card("Output",       "512 × 512 × 3",     "RGB pixels")
+                with g4: metric_card("Avg Latency",  f"{avg_ms:.0f} ms",  "CPU inference")
+
+                log_performance("Diffusion (SD+LoRA)", {
+                    "latency_ms": avg_ms,
+                    "steps": diff_steps,
+                    "guidance": diff_guidance,
+                })
+            except Exception as e:
+                st.error("Diffusion generation failed.")
+                st.exception(e)
+
+    with st.expander("ℹ️ How Stable Diffusion + LoRA works"):
+        st.markdown(
+            "**Stable Diffusion v1.5** is a latent diffusion model trained on 400M images. "
+            "It denoises in a compressed latent space (64×64) then decodes to 512×512.\n\n"
+            "**LoRA (Low-Rank Adaptation):** Instead of fine-tuning all 860M parameters, "
+            "LoRA adds small adapter matrices (rank=16, only 6MB) to the attention layers. "
+            "These adapters learn the Warli style while the base model retains its general knowledge.\n\n"
+            "**Training:** 800 steps on Warli images with trigger word `sks_warli`. "
+            "Final loss ~0.05–0.08 (healthy convergence).\n\n"
+            "**Trigger word:** Always start your prompt with `sks_warli` — "
+            "this activates the LoRA adapter and steers the model toward Warli style.\n\n"
+            "**Guidance scale:** Controls how strictly the model follows the text prompt. "
+            "7.5 is standard. Higher = more literal, lower = more creative."
+        )
+
+
+# ──────────────────────────────────────────────────────────────
+# TAB 5 — GAN
+# ──────────────────────────────────────────────────────────────
+
+with tab5:
+    st.header("🎭 StyleGAN2 — Warli Art Generation")
+    st.write(
+        "A StyleGAN2-ADA Generator trained on Warli paintings. "
+        "Takes a 512-dimensional random latent vector and synthesises a photorealistic "
+        "256×256 Warli artwork in a single forward pass. No input image needed."
+    )
+    st.warning(
+        "⚠️ StyleGAN2 runs on CPU here — expect **1–3 minutes per image**. "
+        "The model IS running. Do not click again while waiting."
+    )
+
+    col_a, col_b = st.columns(2)
+    with col_a:
+        num_gan_images = st.slider("Number of images", 1, 4, 1, key="gan_n")
+    with col_b:
+        truncation = st.slider(
+            "Truncation ψ", 0.3, 1.0, 0.7, 0.05,
+            help="Lower = more typical Warli style, higher = more diverse/experimental"
+        )
+
+    use_gan_seed = st.checkbox("Use fixed seed (reproducible)", key="gan_seed_check")
+    gan_seed_val = int(st.number_input("Seed", value=42, step=1, key="gan_seed_num")) if use_gan_seed else None
+
+    if st.button("🎭 Generate Warli Art (GAN)", key="gan_btn"):
+        with st.spinner(f"Running StyleGAN2… generating {num_gan_images} image(s). This takes 1–3 min on CPU."):
+            try:
+                cols = st.columns(num_gan_images)
+                latencies = []
+                for i in range(num_gan_images):
+                    s = (gan_seed_val + i) if gan_seed_val is not None else None
+                    gen_out, gen_ms = gan_generate(gan_generator, seed=s, truncation=truncation)
+                    latencies.append(gen_ms)
+                    path = save_image(gen_out, "gan", f"generated_{i+1}.png")
+                    with cols[i]:
+                        st.image(gen_out, caption=f"GAN Sample {i+1}", use_container_width=True)
+                        st.caption(f"{gen_ms:.0f} ms  •  seed={s}")
+
+                avg_ms = float(np.mean(latencies))
+                st.success(f"✅ Done — {avg_ms:.0f} ms per image")
+
+                st.markdown('<div class="section-title">Generation Stats</div>', unsafe_allow_html=True)
+                g1, g2, g3, g4 = st.columns(4)
+                with g1: metric_card("Model",        "StyleGAN2-ADA",    "Architecture")
+                with g2: metric_card("Latent Dim",   "512",              "z_dim")
+                with g3: metric_card("Output",       "256 × 256 × 3",    "RGB image")
+                with g4: metric_card("Avg Latency",  f"{avg_ms:.0f} ms", "CPU inference")
+
+                log_performance("GAN", {"latency_ms": avg_ms, "truncation": truncation})
+
+            except Exception as e:
+                st.error("GAN generation failed.")
+                st.exception(e)
+
+    with st.expander("ℹ️ How StyleGAN2 works"):
+        st.markdown(
+            "**StyleGAN2 Architecture:**\n"
+            "1. **Mapping Network** — takes random z `[1, 512]` → intermediate W space `[1, 512]` "
+            "through 8 fully-connected layers\n"
+            "2. **Synthesis Network** — starts from a learned 4×4 constant, progressively "
+            "upsamples through 7 blocks (4→8→16→32→64→128→256) using adaptive instance normalization\n"
+            "3. **Style injection** — at each resolution the W vector controls the style "
+            "(colour, texture, structure) via learned affine transforms\n\n"
+            "**Truncation ψ:**\n"
+            "Controls diversity. At ψ=1.0 — full latent space, maximum variety. "
+            "At ψ=0.5 — truncated toward the mean, more typical Warli-looking outputs.\n\n"
+            "**Why so slow on CPU?**\n"
+            "StyleGAN2 uses custom CUDA convolution kernels (upfirdn2d). "
+            "On CPU these fall back to PyTorch's standard ops which are ~100× slower than GPU."
+        )
+
+
+# ──────────────────────────────────────────────────────────────
+# TAB 6 — PERFORMANCE DASHBOARD
+# ──────────────────────────────────────────────────────────────
+
+with tab6:
     st.header("📊 Performance Dashboard")
     st.write("Consolidated metrics for every model run this session.")
 
@@ -1117,7 +1395,7 @@ with tab4:
 # TAB 5 — MODEL INFORMATION
 # ──────────────────────────────────────────────────────────────
 
-with tab5:
+with tab7:
     st.header("Model Information")
 
     st.subheader("Autoencoder")
@@ -1154,18 +1432,41 @@ with tab5:
 
     st.divider()
 
+    st.subheader("Diffusion (Stable Diffusion v1.5 + LoRA)")
+    st.write("Base model:   Stable Diffusion v1.5 (runwayml/stable-diffusion-v1-5)")
+    st.write("Fine-tuning:  LoRA rank=16, 800 steps on Warli art")
+    st.write("Output:       512×512×3 RGB")
+    st.write("Trigger word: sks_warli")
+    st.write("LoRA weights: 6 MB (pytorch_lora_weights.safetensors)")
+
+    st.divider()
+
+    st.subheader("StyleGAN2 Generator (GAN)")
+    try:
+        st.write("Architecture:   StyleGAN2-ADA")
+        st.write("z_dim:",         gan_generator.z_dim)
+        st.write("w_dim:",         gan_generator.w_dim)
+        st.write("Output:",        f"{gan_generator.img_resolution}×{gan_generator.img_resolution}×{gan_generator.img_channels}")
+        st.write("Parameters:",    f"{sum(p.numel() for p in gan_generator.parameters()):,}")
+    except Exception:
+        st.warning("GAN info unavailable.")
+
+    st.divider()
+
     st.subheader("Parameter Comparison")
     try:
         param_df = pd.DataFrame({
-            "Model": ["Autoencoder", "VAE Encoder", "VAE Decoder", "Transformer"],
+            "Model": ["Autoencoder", "VAE Encoder", "VAE Decoder", "Transformer", "StyleGAN2"],
             "Parameters": [
                 autoencoder.count_params(),
                 encoder.count_params(),
                 decoder.count_params(),
                 transformer.count_params(),
+                sum(p.numel() for p in gan_generator.parameters()),
             ],
         }).set_index("Model")
         st.bar_chart(param_df)
+        st.caption("Note: SD v1.5 has ~860M params (not shown — base model is external).")
     except Exception:
         st.caption("Parameter comparison unavailable.")
 
@@ -1175,4 +1476,4 @@ with tab5:
 # ============================================================
 
 st.divider()
-st.caption("Warli Generative AI  •  Autoencoder  •  VAE  •  Transformer  •  Performance Analytics")
+st.caption("Warli Generative AI  •  Autoencoder  •  VAE  •  Transformer  •  Diffusion  •  StyleGAN2  •  Performance Analytics")
